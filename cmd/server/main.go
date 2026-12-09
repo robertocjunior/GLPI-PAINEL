@@ -13,6 +13,7 @@ import (
 
 	"glpi-painel/internal/config"
 	"glpi-painel/internal/glpi"
+	"glpi-painel/internal/groupcolor"
 	"glpi-painel/internal/handler"
 	"glpi-painel/internal/logger"
 	"glpi-painel/internal/sound"
@@ -87,7 +88,20 @@ func main() {
 	// Inicializa e baixa sons customizados se configurados
 	sound.Init(cfg.NotificationSoundURL, cfg.CriticalSoundURL, cfg.CategorySounds)
 
-	glpiClient := glpi.NewClient(cfg)
+	// Cores dos grupos: na primeira inicialização distribui matizes opostos entre os grupos existentes
+	colors := groupcolor.New(cfg.GroupColorsFile)
+	glpiClient := glpi.NewClient(cfg, colors)
+	if !colors.Initialized() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		groups, err := glpiClient.FetchAssignableGroups(ctx)
+		cancel()
+		if err != nil || len(groups) == 0 {
+			// Sem permissão para listar grupos: as cores serão definidas a partir dos grupos dos chamados abertos
+			slog.Warn("Não foi possível listar grupos do GLPI; cores serão definidas pelos chamados abertos", "error", err)
+		} else {
+			colors.EnsureGroups(groups)
+		}
+	}
 
 	apiHandler := &handler.APIHandler{
 		Client: glpiClient,
