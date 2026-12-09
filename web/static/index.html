@@ -306,6 +306,12 @@
     .critical-table-container a.ticket-link {
       color: #ffdcd7;
     }
+    td.category-group {
+      background-color: var(--group-bg);
+      border-left: 4px solid var(--group-border);
+      color: var(--group-text);
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
@@ -697,7 +703,7 @@
                 ${escapeHtml(t.title)}
               </a>
             </td>
-            <td title="${escapeHtml(t.category_full || t.category || '')}">${escapeHtml(formatCategory(t.category))}</td>
+            <td title="${escapeHtml((t.category_full || t.category || '') + (t.technical_group ? ' | Grupo: ' + t.technical_group : ''))}"${groupCategoryStyle(t)}>${escapeHtml(formatCategory(t.category))}</td>
             <td class="text-center"><span class="badge ${statusBadgeClass}">${escapeHtml(t.status)}</span></td>
             <td class="text-center" style="font-weight: 600;">${escapeHtml(t.assigned_user || '-')}</td>
             <td><span class="${prioClass}">${escapeHtml(t.priority)}</span></td>
@@ -739,6 +745,13 @@
           </tr>
         `;
       }
+    }
+
+    // Pinta o campo de categoria com a cor do grupo atribuído (matiz vindo do backend)
+    function groupCategoryStyle(t) {
+      if (typeof t.group_hue !== 'number') return '';
+      const h = t.group_hue;
+      return ` class="category-group" style="--group-bg: hsl(${h}, 55%, 22%); --group-border: hsl(${h}, 75%, 55%); --group-text: hsl(${h}, 90%, 85%);"`;
     }
 
     function formatCategory(cat) {

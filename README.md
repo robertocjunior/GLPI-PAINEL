@@ -43,6 +43,7 @@ cp example.env .env
 | `NOTIFICATION_SOUND_URL` | *vazio* | URL de arquivo `.mp3` para novos chamados gerais. Se vazio, usa som sintetizado padrão. |
 | `CRITICAL_SOUND_URL` | *vazio* | URL de arquivo `.mp3` para chamados com prioridade Alta para cima. Se vazio, usa alarme sintetizado. |
 | `CATEGORY_SOUNDS` | *vazio* | Regras de áudio específicas por categoria (veja detalhes abaixo). |
+| `GROUP_COLORS_FILE` | `data/group_colors.json` | Arquivo onde as cores dos grupos técnicos são salvas. Na primeira inicialização cada grupo recebe um matiz igualmente espaçado no círculo cromático (2 grupos = cores opostas). Grupos novos ocupam o maior intervalo livre. Apague o arquivo para recalcular. |
 | `LOG_MAX_SIZE_MB` | `50` | Tamanho máximo em MB de cada arquivo de log rotativo. |
 | `LOG_MAX_AGE_DAYS` | `30` | Período em dias para retenção dos logs gravados em disco. |
 

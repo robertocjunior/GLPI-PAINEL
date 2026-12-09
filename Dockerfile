@@ -34,8 +34,8 @@ WORKDIR /app
 # Copia o binário compilado
 COPY --from=builder /app/glpi-painel .
 
-# Cria diretório de logs
-RUN mkdir logs
+# Cria diretórios de logs e de dados persistentes (cores dos grupos)
+RUN mkdir logs data
 
 EXPOSE 8080
 

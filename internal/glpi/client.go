@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"glpi-painel/internal/config"
+	"glpi-painel/internal/groupcolor"
 )
 
 var statusMap = map[int]string{
@@ -38,24 +39,25 @@ var priorityMap = map[int]string{
 }
 
 type Ticket struct {
-	ID             int    `json:"id"`
-	Title          string `json:"title"`
-	StatusID       int    `json:"status_id"`
-	Status         string `json:"status"`
-	AssignedUser   string `json:"assigned_user"`
-	PriorityID     int    `json:"priority_id"`
-	Priority       string `json:"priority"`
-	UrgencyID      int    `json:"urgency_id"`
-	Category       string `json:"category"`
-	CategoryFull   string `json:"category_full"`
-	TechnicalGroup string `json:"technical_group"`
-	RequesterID    string `json:"requester_id"`
-	RequesterUser  string `json:"requester_user"`
-	RequesterGroup string `json:"requester_group"`
-	DateCreated    string `json:"date_created"`
-	DateCreatedBR  string `json:"date_created_br"`
-	DateMod        string `json:"date_mod"`
-	URL            string `json:"url"`
+	ID             int      `json:"id"`
+	Title          string   `json:"title"`
+	StatusID       int      `json:"status_id"`
+	Status         string   `json:"status"`
+	AssignedUser   string   `json:"assigned_user"`
+	PriorityID     int      `json:"priority_id"`
+	Priority       string   `json:"priority"`
+	UrgencyID      int      `json:"urgency_id"`
+	Category       string   `json:"category"`
+	CategoryFull   string   `json:"category_full"`
+	TechnicalGroup string   `json:"technical_group"`
+	GroupHue       *float64 `json:"group_hue"` // matiz HSL (0-360) do grupo atribuído; null se sem grupo
+	RequesterID    string   `json:"requester_id"`
+	RequesterUser  string   `json:"requester_user"`
+	RequesterGroup string   `json:"requester_group"`
+	DateCreated    string   `json:"date_created"`
+	DateCreatedBR  string   `json:"date_created_br"`
+	DateMod        string   `json:"date_mod"`
+	URL            string   `json:"url"`
 }
 
 type Client struct {
@@ -63,9 +65,10 @@ type Client struct {
 	httpClient *http.Client
 	mu         sync.Mutex
 	userCache  map[string]string
+	colors     *groupcolor.Store
 }
 
-func NewClient(cfg *config.Config) *Client {
+func NewClient(cfg *config.Config, colors *groupcolor.Store) *Client {
 	tr := &http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: false},
 	}
@@ -76,45 +79,41 @@ func NewClient(cfg *config.Config) *Client {
 			Timeout:   20 * time.Second,
 		},
 		userCache: make(map[string]string),
+		colors:    colors,
 	}
 }
 
-// FetchTickets consulta chamados da fila do GLPI de forma otimizada
-func (c *Client) FetchTickets(ctx context.Context, limit int) ([]Ticket, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
+// initSession abre uma sessão na API REST do GLPI e retorna o token e uma função para encerrá-la.
+func (c *Client) initSession(ctx context.Context) (string, func(), error) {
 	apiURL := fmt.Sprintf("%s/apirest.php", c.cfg.GlpiURL)
 
-	// 1. Iniciar Sessão
 	initReq, err := http.NewRequestWithContext(ctx, "GET", apiURL+"/initSession", nil)
 	if err != nil {
-		return nil, fmt.Errorf("erro criando requisição initSession: %w", err)
+		return "", nil, fmt.Errorf("erro criando requisição initSession: %w", err)
 	}
 	initReq.Header.Set("App-Token", c.cfg.GlpiAppToken)
 	initReq.Header.Set("Authorization", fmt.Sprintf("user_token %s", c.cfg.GlpiUserToken))
 
 	resp, err := c.httpClient.Do(initReq)
 	if err != nil {
-		return nil, fmt.Errorf("falha ao autenticar no GLPI: %w", err)
+		return "", nil, fmt.Errorf("falha ao autenticar no GLPI: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("GLPI initSession falhou com status %d: %s", resp.StatusCode, string(body))
+		return "", nil, fmt.Errorf("GLPI initSession falhou com status %d: %s", resp.StatusCode, string(body))
 	}
 
 	var sessionResp struct {
 		SessionToken string `json:"session_token"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&sessionResp); err != nil {
-		return nil, fmt.Errorf("erro decodificando token de sessão GLPI: %w", err)
+		return "", nil, fmt.Errorf("erro decodificando token de sessão GLPI: %w", err)
 	}
 	sessionToken := sessionResp.SessionToken
 
-	// Garantir que a sessão é destruída no final
-	defer func() {
+	kill := func() {
 		killReq, _ := http.NewRequestWithContext(context.Background(), "GET", apiURL+"/killSession", nil)
 		if killReq != nil {
 			killReq.Header.Set("App-Token", c.cfg.GlpiAppToken)
@@ -124,7 +123,79 @@ func (c *Client) FetchTickets(ctx context.Context, limit int) ([]Ticket, error) 
 				_ = killResp.Body.Close()
 			}
 		}
-	}()
+	}
+	return sessionToken, kill, nil
+}
+
+// FetchAssignableGroups lista os grupos do GLPI que podem receber chamados (is_assign = 1).
+// Retorna o nome completo (completename), que é o mesmo valor exibido no campo de grupo técnico do chamado.
+func (c *Client) FetchAssignableGroups(ctx context.Context) ([]string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	sessionToken, kill, err := c.initSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer kill()
+
+	endpoint := fmt.Sprintf("%s/apirest.php/Group?range=0-999", c.cfg.GlpiURL)
+	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("erro criando requisição de grupos: %w", err)
+	}
+	req.Header.Set("App-Token", c.cfg.GlpiAppToken)
+	req.Header.Set("Session-Token", sessionToken)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("falha ao consultar grupos GLPI: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("GLPI Group falhou com status %d: %s", resp.StatusCode, string(body))
+	}
+
+	var groups []struct {
+		Name         string      `json:"name"`
+		CompleteName string      `json:"completename"`
+		IsAssign     interface{} `json:"is_assign"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&groups); err != nil {
+		return nil, fmt.Errorf("erro decodificando grupos GLPI: %w", err)
+	}
+
+	names := make([]string, 0, len(groups))
+	for _, g := range groups {
+		if parseNumber(g.IsAssign) != 1 {
+			continue
+		}
+		name := parseString(g.CompleteName)
+		if name == "" {
+			name = parseString(g.Name)
+		}
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// FetchTickets consulta chamados da fila do GLPI de forma otimizada
+func (c *Client) FetchTickets(ctx context.Context, limit int) ([]Ticket, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	apiURL := fmt.Sprintf("%s/apirest.php", c.cfg.GlpiURL)
+
+	// 1. Iniciar Sessão (destruída no final)
+	sessionToken, killSession, err := c.initSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer killSession()
 
 	// 2. Montar Critérios de Busca (Apenas status não solucionado/não antigo: field 12 = notold)
 	q := url.Values{}
@@ -186,6 +257,7 @@ func (c *Client) FetchTickets(ctx context.Context, limit int) ([]Ticket, error) 
 	}
 
 	tickets := make([]Ticket, 0, len(rawResult.Data))
+	var groupNames []string
 	for _, item := range rawResult.Data {
 		idVal := parseNumber(item["2"])
 		statusVal := parseNumber(item["12"])
@@ -219,6 +291,11 @@ func (c *Client) FetchTickets(ctx context.Context, limit int) ([]Ticket, error) 
 			assignedUserName = c.getUserName(ctx, sessionToken, firstTechID)
 		}
 
+		techGroup := parseFirstValue(item["8"])
+		if techGroup != "" {
+			groupNames = append(groupNames, techGroup)
+		}
+
 		ticketURL := fmt.Sprintf("%s/front/ticket.form.php?id=%d", c.cfg.GlpiURL, idVal)
 
 		tickets = append(tickets, Ticket{
@@ -232,7 +309,7 @@ func (c *Client) FetchTickets(ctx context.Context, limit int) ([]Ticket, error) 
 			UrgencyID:      urgencyVal,
 			Category:       catClean,
 			CategoryFull:   cat,
-			TechnicalGroup: parseString(item["8"]),
+			TechnicalGroup: techGroup,
 			RequesterID:    parseString(item["4"]),
 			RequesterUser:  reqUserDisplayName,
 			RequesterGroup: reqGrpClean,
@@ -241,6 +318,17 @@ func (c *Client) FetchTickets(ctx context.Context, limit int) ([]Ticket, error) 
 			DateMod:        parseString(item["19"]),
 			URL:            ticketURL,
 		})
+	}
+
+	// Garante cor para todos os grupos (na primeira execução sem lista prévia, distribui igualmente)
+	if c.colors != nil {
+		c.colors.EnsureGroups(groupNames)
+		for i := range tickets {
+			if h, ok := c.colors.Hue(tickets[i].TechnicalGroup); ok {
+				hue := h
+				tickets[i].GroupHue = &hue
+			}
+		}
 	}
 
 	// Ordena única e exclusivamente por ID decrescente
@@ -373,6 +461,24 @@ func formatDisplayName(raw string) string {
 		}
 	}
 	return strings.Join(parts, " ")
+}
+
+// parseFirstValue retorna o primeiro valor de um campo que pode vir como lista
+// (array JSON ou valores unidos por "$$##$$" quando há múltiplos grupos/atores).
+func parseFirstValue(val interface{}) string {
+	if arr, ok := val.([]interface{}); ok {
+		for _, v := range arr {
+			if s := parseFirstValue(v); s != "" {
+				return s
+			}
+		}
+		return ""
+	}
+	s := parseString(val)
+	if idx := strings.Index(s, "$$##$$"); idx != -1 {
+		s = s[:idx]
+	}
+	return strings.TrimSpace(s)
 }
 
 func parseFirstTechID(val interface{}) string {

@@ -19,6 +19,7 @@ type Config struct {
 	NotificationSoundURL string // URL opcional de arquivo de som .mp3 para novos chamados
 	CriticalSoundURL     string // URL opcional de arquivo de som .mp3 para chamados críticos/muito alta
 	CategorySounds       []CategorySoundRule // Regras de som por categoria
+	GroupColorsFile      string              // Arquivo JSON onde as cores dos grupos são persistidas
 
 	// Logs
 	LogMaxSize int
@@ -70,6 +71,11 @@ func Load() (*Config, error) {
 	catSoundsRaw := strings.TrimSpace(os.Getenv("CATEGORY_SOUNDS"))
 	catSounds := parseCategorySounds(catSoundsRaw)
 
+	groupColorsFile := strings.TrimSpace(os.Getenv("GROUP_COLORS_FILE"))
+	if groupColorsFile == "" {
+		groupColorsFile = "data/group_colors.json"
+	}
+
 	cfg := &Config{
 		Port:                 port,
 		GlpiURL:              glpiURL,
@@ -80,6 +86,7 @@ func Load() (*Config, error) {
 		NotificationSoundURL: soundURL,
 		CriticalSoundURL:     critSoundURL,
 		CategorySounds:       catSounds,
+		GroupColorsFile:      groupColorsFile,
 		LogMaxSize:           logSize,
 		LogMaxAge:            logAge,
 	}
