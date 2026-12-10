@@ -746,6 +746,33 @@
       }
     }
 
+    // Branch troll: a cada atualização sorteia novas cores para os grupos.
+    // Os grupos continuam em tons distintos entre si (espaçados igualmente a partir de um ponto aleatório).
+    function trollGroupColors(tickets) {
+      const groups = [...new Set(tickets.filter(t => t.group_color).map(t => t.technical_group))];
+      if (groups.length === 0) return;
+      const offset = Math.random() * 360;
+      const step = 360 / groups.length;
+      const colors = {};
+      groups.sort(() => Math.random() - 0.5).forEach((g, i) => {
+        colors[g] = hslToHex(offset + i * step, 70 + Math.random() * 30, 35 + Math.random() * 40);
+      });
+      tickets.forEach(t => {
+        if (t.group_color) t.group_color = colors[t.technical_group];
+      });
+    }
+
+    function hslToHex(h, s, l) {
+      h %= 360; s /= 100; l /= 100;
+      const a = s * Math.min(l, 1 - l);
+      const f = n => {
+        const k = (n + h / 30) % 12;
+        const v = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+        return Math.round(v * 255).toString(16).padStart(2, '0');
+      };
+      return '#' + f(0) + f(8) + f(4);
+    }
+
     // Pinta o campo de categoria com a cor do grupo atribuído (cor hex vinda do backend).
     // Chamado com mais de um grupo vem sem group_color e fica sem cor.
     function groupCategoryStyle(t) {
@@ -813,6 +840,7 @@
         }
 
         ticketsData = incomingTickets;
+        trollGroupColors(ticketsData);
         knownTicketIDs = new Set(incomingTickets.map(t => t.id));
         isInitialLoad = false;
 
