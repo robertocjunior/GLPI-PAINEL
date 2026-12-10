@@ -39,25 +39,27 @@ var priorityMap = map[int]string{
 }
 
 type Ticket struct {
-	ID             int      `json:"id"`
-	Title          string   `json:"title"`
-	StatusID       int      `json:"status_id"`
-	Status         string   `json:"status"`
-	AssignedUser   string   `json:"assigned_user"`
-	PriorityID     int      `json:"priority_id"`
-	Priority       string   `json:"priority"`
-	UrgencyID      int      `json:"urgency_id"`
-	Category       string   `json:"category"`
-	CategoryFull   string   `json:"category_full"`
-	TechnicalGroup string   `json:"technical_group"`
-	GroupHue       *float64 `json:"group_hue"` // matiz HSL (0-360) do grupo atribuído; null se sem grupo
-	RequesterID    string   `json:"requester_id"`
-	RequesterUser  string   `json:"requester_user"`
-	RequesterGroup string   `json:"requester_group"`
-	DateCreated    string   `json:"date_created"`
-	DateCreatedBR  string   `json:"date_created_br"`
-	DateMod        string   `json:"date_mod"`
-	URL            string   `json:"url"`
+	ID              int      `json:"id"`
+	Title           string   `json:"title"`
+	StatusID        int      `json:"status_id"`
+	Status          string   `json:"status"`
+	AssignedUser    string   `json:"assigned_user"`
+	PriorityID      int      `json:"priority_id"`
+	Priority        string   `json:"priority"`
+	UrgencyID       int      `json:"urgency_id"`
+	Category        string   `json:"category"`
+	CategoryFull    string   `json:"category_full"`
+	TechnicalGroup  string   `json:"technical_group"`
+	TechnicalGroups []string `json:"technical_groups"` // todos os grupos atribuídos
+	GroupHue        *float64 `json:"group_hue"`        // matiz HSL (0-360) do grupo atribuído; null se sem grupo
+	GroupMulti      bool     `json:"group_multi"`      // true quando atribuído a mais de um grupo (usa cor comum)
+	RequesterID     string   `json:"requester_id"`
+	RequesterUser   string   `json:"requester_user"`
+	RequesterGroup  string   `json:"requester_group"`
+	DateCreated     string   `json:"date_created"`
+	DateCreatedBR   string   `json:"date_created_br"`
+	DateMod         string   `json:"date_mod"`
+	URL             string   `json:"url"`
 }
 
 type Client struct {
@@ -291,32 +293,32 @@ func (c *Client) FetchTickets(ctx context.Context, limit int) ([]Ticket, error) 
 			assignedUserName = c.getUserName(ctx, sessionToken, firstTechID)
 		}
 
-		techGroup := parseFirstValue(item["8"])
-		if techGroup != "" {
-			groupNames = append(groupNames, techGroup)
-		}
+		techGroups := parseValues(item["8"])
+		groupNames = append(groupNames, techGroups...)
+		techGroup := strings.Join(techGroups, ", ")
 
 		ticketURL := fmt.Sprintf("%s/front/ticket.form.php?id=%d", c.cfg.GlpiURL, idVal)
 
 		tickets = append(tickets, Ticket{
-			ID:             idVal,
-			Title:          parseString(item["1"]),
-			StatusID:       statusVal,
-			Status:         mapStatus(statusVal),
-			AssignedUser:   assignedUserName,
-			PriorityID:     priorityVal,
-			Priority:       mapPriority(priorityVal),
-			UrgencyID:      urgencyVal,
-			Category:       catClean,
-			CategoryFull:   cat,
-			TechnicalGroup: techGroup,
-			RequesterID:    parseString(item["4"]),
-			RequesterUser:  reqUserDisplayName,
-			RequesterGroup: reqGrpClean,
-			DateCreated:    rawDateCreated,
-			DateCreatedBR:  dateCreatedBR,
-			DateMod:        parseString(item["19"]),
-			URL:            ticketURL,
+			ID:              idVal,
+			Title:           parseString(item["1"]),
+			StatusID:        statusVal,
+			Status:          mapStatus(statusVal),
+			AssignedUser:    assignedUserName,
+			PriorityID:      priorityVal,
+			Priority:        mapPriority(priorityVal),
+			UrgencyID:       urgencyVal,
+			Category:        catClean,
+			CategoryFull:    cat,
+			TechnicalGroup:  techGroup,
+			TechnicalGroups: techGroups,
+			RequesterID:     parseString(item["4"]),
+			RequesterUser:   reqUserDisplayName,
+			RequesterGroup:  reqGrpClean,
+			DateCreated:     rawDateCreated,
+			DateCreatedBR:   dateCreatedBR,
+			DateMod:         parseString(item["19"]),
+			URL:             ticketURL,
 		})
 	}
 
@@ -324,9 +326,17 @@ func (c *Client) FetchTickets(ctx context.Context, limit int) ([]Ticket, error) 
 	if c.colors != nil {
 		c.colors.EnsureGroups(groupNames)
 		for i := range tickets {
-			if h, ok := c.colors.Hue(tickets[i].TechnicalGroup); ok {
-				hue := h
+			groups := tickets[i].TechnicalGroups
+			switch {
+			case len(groups) > 1:
+				hue := c.colors.MultiHue()
 				tickets[i].GroupHue = &hue
+				tickets[i].GroupMulti = true
+			case len(groups) == 1:
+				if h, ok := c.colors.Hue(groups[0]); ok {
+					hue := h
+					tickets[i].GroupHue = &hue
+				}
 			}
 		}
 	}
@@ -463,22 +473,29 @@ func formatDisplayName(raw string) string {
 	return strings.Join(parts, " ")
 }
 
-// parseFirstValue retorna o primeiro valor de um campo que pode vir como lista
+// parseValues retorna os valores distintos de um campo que pode vir como lista
 // (array JSON ou valores unidos por "$$##$$" quando há múltiplos grupos/atores).
-func parseFirstValue(val interface{}) string {
-	if arr, ok := val.([]interface{}); ok {
-		for _, v := range arr {
-			if s := parseFirstValue(v); s != "" {
-				return s
+func parseValues(val interface{}) []string {
+	var out []string
+	seen := make(map[string]bool)
+	var walk func(v interface{})
+	walk = func(v interface{}) {
+		if arr, ok := v.([]interface{}); ok {
+			for _, x := range arr {
+				walk(x)
+			}
+			return
+		}
+		for _, part := range strings.Split(parseString(v), "$$##$$") {
+			part = strings.TrimSpace(part)
+			if part != "" && !seen[part] {
+				seen[part] = true
+				out = append(out, part)
 			}
 		}
-		return ""
 	}
-	s := parseString(val)
-	if idx := strings.Index(s, "$$##$$"); idx != -1 {
-		s = s[:idx]
-	}
-	return strings.TrimSpace(s)
+	walk(val)
+	return out
 }
 
 func parseFirstTechID(val interface{}) string {

@@ -33,3 +33,17 @@ func TestExtractLastCategory(t *testing.T) {
 		}
 	}
 }
+
+func TestParseValues(t *testing.T) {
+	got := parseValues([]interface{}{"Sistemas", "Infraestrutura", "Sistemas"})
+	if len(got) != 2 || got[0] != "Sistemas" || got[1] != "Infraestrutura" {
+		t.Errorf("array: %v", got)
+	}
+	got = parseValues("Sistemas$$##$$Infraestrutura")
+	if len(got) != 2 {
+		t.Errorf("separador: %v", got)
+	}
+	if got = parseValues(nil); len(got) != 0 {
+		t.Errorf("nil: %v", got)
+	}
+}

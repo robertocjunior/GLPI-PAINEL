@@ -59,3 +59,18 @@ func TestPersistAndNewGroupKeepsExisting(t *testing.T) {
 		t.Errorf("novo grupo fora do maior intervalo: %v", r)
 	}
 }
+
+func TestMultiHueAvoidsGroups(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "colors.json")
+	s := New(path)
+	s.EnsureGroups([]string{"Sistemas", "Infraestrutura"})
+	sis, _ := s.Hue("Sistemas")
+	inf, _ := s.Hue("Infraestrutura")
+	m := s.MultiHue()
+	if hueDistance(m, sis) != 90 || hueDistance(m, inf) != 90 {
+		t.Errorf("cor comum colide com grupos: %v (sis %v, inf %v)", m, sis, inf)
+	}
+	if New(path).MultiHue() != m {
+		t.Error("cor comum não persistida")
+	}
+}
