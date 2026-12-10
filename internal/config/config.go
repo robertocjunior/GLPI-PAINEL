@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,8 @@ type Config struct {
 	CriticalSoundURL     string // URL opcional de arquivo de som .mp3 para chamados críticos/muito alta
 	CategorySounds       []CategorySoundRule // Regras de som por categoria
 	GroupColorsFile      string              // Arquivo JSON onde as cores dos grupos são persistidas
+	GroupColors          map[string]string   // Cores fixas por grupo (nome -> #RRGGBB)
+	GroupMultiColor      string              // Cor fixa para chamados com mais de um grupo
 
 	// Logs
 	LogMaxSize int
@@ -76,6 +79,9 @@ func Load() (*Config, error) {
 		groupColorsFile = "data/group_colors.json"
 	}
 
+	groupColors := parseGroupColors(os.Getenv("GROUP_COLORS"))
+	groupMultiColor := normalizeHexColor(os.Getenv("GROUP_MULTI_COLOR"))
+
 	cfg := &Config{
 		Port:                 port,
 		GlpiURL:              glpiURL,
@@ -87,6 +93,8 @@ func Load() (*Config, error) {
 		CriticalSoundURL:     critSoundURL,
 		CategorySounds:       catSounds,
 		GroupColorsFile:      groupColorsFile,
+		GroupColors:          groupColors,
+		GroupMultiColor:      groupMultiColor,
 		LogMaxSize:           logSize,
 		LogMaxAge:            logAge,
 	}
@@ -176,4 +184,33 @@ func parseCategorySounds(raw string) []CategorySoundRule {
 	}
 
 	return rules
+}
+
+var hexColorRe = regexp.MustCompile(`^#?([0-9a-fA-F]{6})$`)
+
+// normalizeHexColor valida uma cor hex (com ou sem "#") e retorna "#RRGGBB", ou "" se inválida.
+func normalizeHexColor(raw string) string {
+	m := hexColorRe.FindStringSubmatch(strings.Trim(strings.TrimSpace(raw), `"'`))
+	if m == nil {
+		return ""
+	}
+	return "#" + strings.ToUpper(m[1])
+}
+
+// parseGroupColors lê cores fixas por grupo no formato "Grupo A=#RRGGBB; Grupo B=#RRGGBB".
+// Pares separados por ponto e vírgula ou quebra de linha. Entradas inválidas são ignoradas.
+func parseGroupColors(raw string) map[string]string {
+	out := make(map[string]string)
+	for _, pair := range strings.FieldsFunc(raw, func(r rune) bool { return r == ';' || r == '\n' }) {
+		idx := strings.LastIndex(pair, "=")
+		if idx <= 0 {
+			continue
+		}
+		name := strings.Trim(strings.TrimSpace(pair[:idx]), `"'`)
+		color := normalizeHexColor(pair[idx+1:])
+		if name != "" && color != "" {
+			out[name] = color
+		}
+	}
+	return out
 }

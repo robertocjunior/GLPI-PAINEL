@@ -308,7 +308,6 @@
     }
     td.category-group {
       background-color: var(--group-bg);
-      border-left: 4px solid var(--group-border);
       color: var(--group-text);
       font-weight: 700;
     }
@@ -747,24 +746,20 @@
       }
     }
 
-    // Pinta o campo de categoria com a cor do grupo atribuído (matiz vindo do backend).
+    // Pinta o campo de categoria com a cor do grupo atribuído (cor hex vinda do backend).
     // Chamado com mais de um grupo vem com group_multi = true e a cor comum.
     function groupCategoryStyle(t) {
-      if (typeof t.group_hue !== 'number') return '';
-      const h = t.group_hue;
-      const bg = `hsl(${h}, 95%, 48%)`;
-      const text = hueLuminance(h, 95, 48) > 0.45 ? '#0a0d12' : '#ffffff';
-      return ` class="category-group" style="--group-bg: ${bg}; --group-border: hsl(${h}, 100%, 70%); --group-text: ${text};"`;
+      const bg = t.group_color;
+      if (!/^#[0-9a-fA-F]{6}$/.test(bg || '')) return '';
+      const text = hexLuminance(bg) > 0.4 ? '#0a0d12' : '#ffffff';
+      return ` class="category-group" style="--group-bg: ${bg}; --group-text: ${text};"`;
     }
 
-    // Luminância relativa de uma cor HSL, para escolher texto claro ou escuro com bom contraste
-    function hueLuminance(h, s, l) {
-      s /= 100; l /= 100;
-      const k = n => (n + h / 30) % 12;
-      const a = s * Math.min(l, 1 - l);
-      const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    // Luminância relativa de uma cor hex, para escolher texto claro ou escuro com bom contraste
+    function hexLuminance(hex) {
       const lin = c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-      return 0.2126 * lin(f(0)) + 0.7152 * lin(f(8)) + 0.0722 * lin(f(4));
+      const [r, g, b] = [1, 3, 5].map(i => lin(parseInt(hex.substr(i, 2), 16) / 255));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     }
 
     function formatCategory(cat) {

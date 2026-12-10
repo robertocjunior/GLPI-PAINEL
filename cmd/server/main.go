@@ -90,6 +90,7 @@ func main() {
 
 	// Cores dos grupos: na primeira inicialização distribui matizes opostos entre os grupos existentes
 	colors := groupcolor.New(cfg.GroupColorsFile)
+	colors.SetOverrides(cfg.GroupColors, cfg.GroupMultiColor)
 	glpiClient := glpi.NewClient(cfg, colors)
 	if !colors.Initialized() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

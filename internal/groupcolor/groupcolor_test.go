@@ -74,3 +74,36 @@ func TestMultiHueAvoidsGroups(t *testing.T) {
 		t.Error("cor comum não persistida")
 	}
 }
+
+func TestOverridesTakePriority(t *testing.T) {
+	s := New(filepath.Join(t.TempDir(), "colors.json"))
+	s.EnsureGroups([]string{"Sistemas", "Infraestrutura", "Redes"})
+	s.SetOverrides(map[string]string{"sistemas": "#8BC74B", "Infraestrutura": "#102E48"}, "#FDC006")
+
+	if c, _ := s.Color("Sistemas"); c != "#8BC74B" {
+		t.Errorf("Sistemas = %s", c)
+	}
+	if c, _ := s.Color("infraestrutura"); c != "#102E48" {
+		t.Errorf("Infraestrutura = %s", c)
+	}
+	if c, ok := s.Color("Redes"); !ok || len(c) != 7 || c[0] != '#' {
+		t.Errorf("Redes sem cor automática: %q", c)
+	}
+	if c := s.MultiColor(); c != "#FDC006" {
+		t.Errorf("multi = %s", c)
+	}
+}
+
+func TestHslToHex(t *testing.T) {
+	cases := map[[3]float64]string{
+		{0, 100, 50}:   "#FF0000",
+		{120, 100, 50}: "#00FF00",
+		{240, 100, 50}: "#0000FF",
+		{0, 0, 100}:    "#FFFFFF",
+	}
+	for in, want := range cases {
+		if got := hslToHex(in[0], in[1], in[2]); got != want {
+			t.Errorf("hslToHex(%v) = %s, want %s", in, got, want)
+		}
+	}
+}

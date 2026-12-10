@@ -9,11 +9,15 @@
 //
 // Chamados atribuídos a mais de um grupo usam uma cor comum ("multi"), escolhida no meio
 // do maior intervalo livre entre as cores dos grupos, para não se confundir com nenhum deles.
+//
+// Cores fixas podem ser definidas por configuração (SetOverrides). Elas têm prioridade
+// sobre as calculadas; o cálculo automático vale para os grupos sem cor configurada.
 package groupcolor
 
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"os"
@@ -36,6 +40,68 @@ type Store struct {
 	path  string
 	hues  map[string]float64
 	multi *float64 // cor comum para chamados com mais de um grupo
+
+	overrides     map[string]string // nome do grupo (minúsculo) -> cor hex fixa
+	multiOverride string            // cor hex fixa para chamados com mais de um grupo
+}
+
+// Saturação e luminosidade das cores automáticas (tons pastel, legíveis com texto escuro).
+const (
+	autoSaturation = 85.0
+	autoLightness  = 72.0
+)
+
+// SetOverrides define cores fixas por grupo (chave = nome do grupo) e para chamados com mais de um grupo.
+func (s *Store) SetOverrides(groups map[string]string, multi string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.overrides = make(map[string]string, len(groups))
+	for name, color := range groups {
+		if key := strings.ToLower(normalize(name)); key != "" && color != "" {
+			s.overrides[key] = color
+		}
+	}
+	s.multiOverride = multi
+}
+
+// Color retorna a cor hex do grupo: a configurada, se houver, ou a calculada a partir do matiz.
+func (s *Store) Color(name string) (string, bool) {
+	s.mu.Lock()
+	if c, ok := s.overrides[strings.ToLower(normalize(name))]; ok {
+		s.mu.Unlock()
+		return c, true
+	}
+	s.mu.Unlock()
+	h, ok := s.Hue(name)
+	if !ok {
+		return "", false
+	}
+	return hslToHex(h, autoSaturation, autoLightness), true
+}
+
+// MultiColor retorna a cor hex usada quando o chamado está atribuído a mais de um grupo.
+func (s *Store) MultiColor() string {
+	s.mu.Lock()
+	if s.multiOverride != "" {
+		c := s.multiOverride
+		s.mu.Unlock()
+		return c
+	}
+	s.mu.Unlock()
+	return hslToHex(s.MultiHue(), autoSaturation, autoLightness)
+}
+
+// hslToHex converte HSL (h 0-360, s e l 0-100) para "#rrggbb".
+func hslToHex(h, s, l float64) string {
+	s /= 100
+	l /= 100
+	a := s * math.Min(l, 1-l)
+	f := func(n float64) int {
+		k := math.Mod(n+h/30, 12)
+		v := l - a*math.Max(-1, math.Min(math.Min(k-3, 9-k), 1))
+		return int(math.Round(v * 255))
+	}
+	return fmt.Sprintf("#%02X%02X%02X", f(0), f(8), f(4))
 }
 
 // New carrega o arquivo de cores, se existir. Um arquivo ausente indica primeira inicialização.
