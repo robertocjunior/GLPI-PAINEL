@@ -52,7 +52,6 @@ type Ticket struct {
 	TechnicalGroup  string   `json:"technical_group"`
 	TechnicalGroups []string `json:"technical_groups"` // todos os grupos atribuídos
 	GroupColor      string   `json:"group_color"`      // cor hex (#RRGGBB) do grupo atribuído; vazio se sem grupo
-	GroupMulti      bool     `json:"group_multi"`      // true quando atribuído a mais de um grupo (usa cor comum)
 	RequesterID     string   `json:"requester_id"`
 	RequesterUser   string   `json:"requester_user"`
 	RequesterGroup  string   `json:"requester_group"`
@@ -326,12 +325,8 @@ func (c *Client) FetchTickets(ctx context.Context, limit int) ([]Ticket, error) 
 	if c.colors != nil {
 		c.colors.EnsureGroups(groupNames)
 		for i := range tickets {
-			groups := tickets[i].TechnicalGroups
-			switch {
-			case len(groups) > 1:
-				tickets[i].GroupColor = c.colors.MultiColor()
-				tickets[i].GroupMulti = true
-			case len(groups) == 1:
+			// Só pinta quando há exatamente um grupo; com mais de um, fica sem cor
+			if groups := tickets[i].TechnicalGroups; len(groups) == 1 {
 				if color, ok := c.colors.Color(groups[0]); ok {
 					tickets[i].GroupColor = color
 				}

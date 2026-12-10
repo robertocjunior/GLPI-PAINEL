@@ -22,7 +22,6 @@ type Config struct {
 	CategorySounds       []CategorySoundRule // Regras de som por categoria
 	GroupColorsFile      string              // Arquivo JSON onde as cores dos grupos são persistidas
 	GroupColors          map[string]string   // Cores fixas por grupo (nome -> #RRGGBB)
-	GroupMultiColor      string              // Cor fixa para chamados com mais de um grupo
 
 	// Logs
 	LogMaxSize int
@@ -80,7 +79,6 @@ func Load() (*Config, error) {
 	}
 
 	groupColors := parseGroupColors(os.Getenv("GROUP_COLORS"))
-	groupMultiColor := normalizeHexColor(os.Getenv("GROUP_MULTI_COLOR"))
 
 	cfg := &Config{
 		Port:                 port,
@@ -94,7 +92,6 @@ func Load() (*Config, error) {
 		CategorySounds:       catSounds,
 		GroupColorsFile:      groupColorsFile,
 		GroupColors:          groupColors,
-		GroupMultiColor:      groupMultiColor,
 		LogMaxSize:           logSize,
 		LogMaxAge:            logAge,
 	}

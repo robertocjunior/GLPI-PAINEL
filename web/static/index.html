@@ -747,7 +747,7 @@
     }
 
     // Pinta o campo de categoria com a cor do grupo atribuído (cor hex vinda do backend).
-    // Chamado com mais de um grupo vem com group_multi = true e a cor comum.
+    // Chamado com mais de um grupo vem sem group_color e fica sem cor.
     function groupCategoryStyle(t) {
       const bg = t.group_color;
       if (!/^#[0-9a-fA-F]{6}$/.test(bg || '')) return '';
