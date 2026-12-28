@@ -468,7 +468,7 @@
             if (!ruleCat) continue;
 
             // Coincidência exata ou parcial (ex: "Perda / Roubo" contido em "Equipamentos e Acessórios > Perda / Roubo")
-            if (cat === ruleCat || catFull === ruleCat || cat.includes(ruleCat) || catFull.includes(ruleCat) || ruleCat.includes(cat)) {
+            if (cat === ruleCat || catFull === ruleCat || cat.includes(ruleCat) || catFull.includes(ruleCat)) {
               try {
                 const audio = getCategoryAudio(rule.index);
                 audio.currentTime = 0;
